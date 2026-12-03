@@ -1,15 +1,19 @@
-export {};
+const COLOR_CODE_PATTERN = /^#([0-9A-Fa-f]{3}){1,2}$/;
+
 /**
  * ## Checks if the given string represents a valid hexadecimal color code.
  *
+ * @param {string} value - The string to validate.
  * @returns {boolean} `true` if the string is a valid color code, `false` otherwise.
  *
  * @example
- * "#123".cIsValidColorCode(); // true
- * "#12345".cIsValidColorCode(); // false
- * "red".cIsValidColorCode(); // false
+ * cIsValidColorCode("#123"); // true
+ * cIsValidColorCode("#12345"); // false
+ * cIsValidColorCode("red"); // false
  */
-String.prototype.cIsValidColorCode = function () {
-  const colorCodeRegex = /^#([0-9A-Fa-f]{3}){1,2}$/;
-  return colorCodeRegex.test(this.toString());
+export const cIsValidColorCode = (value: string): boolean =>
+  COLOR_CODE_PATTERN.test(value);
+
+String.prototype.cIsValidColorCode = function (): boolean {
+  return cIsValidColorCode(this.toString());
 };

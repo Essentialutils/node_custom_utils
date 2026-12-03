@@ -1,7 +1,11 @@
+import { randomInt } from "node:crypto";
 import { SerialNum } from "./type/id_utils";
 
 /**
  * Represents a class for generating Snowflake and Unique IDs.
+ *
+ * Snowflake IDs are unique within a single process. When multiple processes or
+ * worker threads generate IDs, each one must use a different machine ID.
  */
 export class ID {
   // Unix timestamp for 2021-07-01T00:00:00Z
@@ -28,9 +32,13 @@ export class ID {
    * @throws An error if the machine ID is not within the valid range.
    */
   constructor(machineId: number) {
-    if (machineId < 0 || machineId > ID.MAX_MACHINE_ID) {
+    if (
+      !Number.isInteger(machineId) ||
+      machineId < 0 ||
+      machineId > ID.MAX_MACHINE_ID
+    ) {
       throw new Error(
-        `Machine ID should be between 0 and ${ID.MAX_MACHINE_ID}`
+        `Machine ID should be an integer between 0 and ${ID.MAX_MACHINE_ID}`
       );
     }
     this.machineId = machineId;
@@ -41,7 +49,7 @@ export class ID {
    * @param lastTimestamp The previous timestamp.
    * @returns The current timestamp.
    */
-  private static waitNextMilles(lastTimestamp: number): number {
+  private static waitNextMillis(lastTimestamp: number): number {
     let timestamp = Date.now();
     while (timestamp <= lastTimestamp) {
       timestamp = Date.now();
@@ -67,7 +75,7 @@ export class ID {
       ID.sequence = (ID.sequence + 1) & ID.MAX_SEQUENCE;
       if (ID.sequence === 0) {
         // Wait for the next millisecond if sequence overflows
-        timestamp = ID.waitNextMilles(ID.lastTimestamp);
+        timestamp = ID.waitNextMillis(ID.lastTimestamp);
       }
     } else {
       // Reset sequence number for a new millisecond
@@ -97,20 +105,23 @@ export class ID {
     // Get the current timestamp
     const timestamp = Date.now();
 
-    // Define a function to generate a random string
-    const randomStr = (length: number) => {
+    // Define a function to generate a cryptographically secure random string
+    const randomStr = (randomLength: number) => {
       const characters =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
       let randomString = "";
-      for (let i = 0; i < length; i++) {
-        const randomIndex = Math.floor(Math.random() * characters.length);
-        randomString += characters.charAt(randomIndex);
+      for (let i = 0; i < randomLength; i++) {
+        randomString += characters.charAt(randomInt(characters.length));
       }
       return randomString;
     };
 
+    const randomLength = Math.max(0, Math.floor(length));
+
     // Combine timestamp and random string to create a unique ID
-    return `${timeStamp ? timestamp.toString(36) : ""}${randomStr(length)}`;
+    return `${timeStamp ? timestamp.toString(36) : ""}${randomStr(
+      randomLength
+    )}`;
   };
 
   /**
@@ -133,9 +144,7 @@ export class ID {
 
     // Use replace function to efficiently map format 'X' to random chars
     const serialNumber = format
-      .replace(/X/g, () =>
-        chars.charAt(Math.floor(Math.random() * chars.length))
-      )
+      .replace(/X/g, () => chars.charAt(randomInt(chars.length)))
       .replace(/-/g, separator); // Replace default '-' separator if provided
 
     return prefix + serialNumber;

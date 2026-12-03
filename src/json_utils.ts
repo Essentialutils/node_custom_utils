@@ -25,8 +25,7 @@
  */
 export const cToJson = (
   input: string | object | Array<any>
-): object | Array<any> | never => {
-  // Explicitly include 'never' to indicate this function might throw
+): object | Array<any> => {
   // Directly return if input is an object (which includes arrays) but not null
   if (typeof input === "object" && input !== null) {
     return input;
@@ -34,15 +33,20 @@ export const cToJson = (
 
   // Attempt to parse if the input is a string
   if (typeof input === "string") {
+    let parsed: unknown;
+
     try {
-      const parsed = JSON.parse(input);
-      if (typeof parsed === "object" && parsed !== null) {
-        return parsed;
-      }
-    } catch (error: any) {
-      // Provide a more descriptive error message, optionally including the original error
-      throw new Error("Failed to parse input as JSON. " + error.message);
+      parsed = JSON.parse(input);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? ` ${error.message}` : "";
+      throw new Error(`Failed to parse input as JSON.${message}`);
     }
+
+    if (typeof parsed === "object" && parsed !== null) {
+      return parsed;
+    }
+
+    throw new Error("The input must be a JSON object or array.");
   }
 
   // If neither an object/array nor a parseable string, throw an error
@@ -50,7 +54,45 @@ export const cToJson = (
 };
 
 /**
+ * Produces a deterministic string representation of a value. Object keys are
+ * sorted recursively so that logically equal objects always produce the same
+ * key, regardless of property order.
+ */
+const stableStringify = (value: unknown): string => {
+  if (value instanceof Date) {
+    return `date:${value.toISOString()}`;
+  }
+
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    return `number:${String(value)}`;
+  }
+
+  if (typeof value === "bigint") {
+    return `bigint:${value.toString()}`;
+  }
+
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? String(value);
+  }
+
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableStringify(item)).join(",")}]`;
+  }
+
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+
+  return `{${keys
+    .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
+    .join(",")}}`;
+};
+
+/**
  * ## Filters the input list to keep only the unique objects.
+ *
+ * Objects are compared by value, independent of property order. Dates,
+ * non-finite numbers, and bigint values are also handled deterministically.
+ *
  * @param inputList - An array of objects to filter for unique objects.
  * @returns An array containing only the unique objects from the input list.
  *
@@ -66,21 +108,17 @@ export const cToJson = (
  * console.log(uniqueObjects);
  * // Output: [{ id: 1, name: 'Alice' }, { id: 2, name: 'Bob' }]
  **/
-export const cGetUniqueObjects = (inputList: any[]): any[] => {
-  let uniqueObjects: { [key: string]: boolean } = {};
+export const cGetUniqueObjects = <T>(inputList: T[]): T[] => {
+  const seen = new Set<string>();
 
-  // Filter the input list, keeping only the unique objects
-  let outputList = inputList.filter((obj) => {
-    // Convert each object to a JSON string to use it as a key in the uniqueObjects object
-    let key = JSON.stringify(obj);
-    // If the object is not in uniqueObjects, add it and return true to keep it in the output list
-    if (!uniqueObjects[key]) {
-      uniqueObjects[key] = true;
-      return true;
+  return inputList.filter((item) => {
+    const key = stableStringify(item);
+
+    if (seen.has(key)) {
+      return false;
     }
-    // If the object is already in uniqueObjects, return false to remove it from the output list
-    return false;
-  });
 
-  return outputList;
+    seen.add(key);
+    return true;
+  });
 };

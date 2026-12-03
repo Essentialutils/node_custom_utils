@@ -42,12 +42,12 @@ declare global {
    */
   interface Array<T> {
     /**
-     * Removes the specified text from the array.
+     * Removes the specified value from the array.
      *
-     * @param {string} textToRemove - The text to be removed from the array.
-     * @returns {string[]} A new array with the text removed.
+     * @param {T} textToRemove - The value to be removed from the array.
+     * @returns {T[]} A new array with the value removed.
      */
-    removeText(textToRemove: string): string[];
+    removeText(textToRemove: T): T[];
   }
 }
 

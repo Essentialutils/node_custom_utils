@@ -1,11 +1,31 @@
-import moment from "moment";
-import { Request, Response } from "express";
+import type { Request, Response } from "express";
+import { isDeepStrictEqual } from "node:util";
 import { ID } from "./id_utils";
 
 const id = new ID(1);
 
 export const commonDateFormat = "YYYY-MM-DD";
 export const commonDateTimeFormat = "YYYY-MM-DD HH:mm:ss";
+
+/**
+ * Formats the current date similarly to Moment's `LLLL` token without adding a
+ * runtime dependency.
+ */
+const formatInstanceTimestamp = (): string => {
+  const now = new Date();
+  const date = new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  }).format(now);
+  const time = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(now);
+
+  return `${date} ${time}`;
+};
 
 /**
  * Represents a JSON response object with optional properties.
@@ -41,7 +61,11 @@ interface JsonResponse {
 export const getApiKey = (req: Request): string => {
   // Get the value of the "Authorization" header from the request.
   // If the header is not present, return an empty string.
-  return req.get("Authorization") ?? "";
+  const authorization = req.get("Authorization") ?? "";
+  const bearerMatch = /^Bearer\s+(.+)$/i.exec(authorization.trim());
+
+  // Return the token when a Bearer header is used, otherwise return the raw value.
+  return bearerMatch?.[1] ?? authorization;
 };
 
 /**
@@ -62,9 +86,7 @@ export const toJson = (
     success = true,
     instance = `${
       process.env.PRJ_NAME || "PRJ_NAME"
-    } ➜ ${id.getSnowflakeID()}:${id.getUniqueID()} ➜ ${moment().format(
-      "LLLL"
-    )}`,
+    } ➜ ${id.getSnowflakeID()}:${id.getUniqueID()} ➜ ${formatInstanceTimestamp()}`,
   }: JsonResponse
 ) => {
   // Create a base JSON response object with provided or default values.
@@ -74,8 +96,9 @@ export const toJson = (
     instance,
   };
 
-  // If data is provided, include it in the JSON response.
-  if (data) {
+  // Include explicitly provided data, including falsy values such as 0, false,
+  // an empty string, or null.
+  if (data !== undefined) {
     jsonResponse.data = data;
   }
 
@@ -89,15 +112,35 @@ export const toJson = (
  * @param {Response} res - The response object to send the error response to.
  * @param {any} error - The error object or message to be included in the response.
  */
-export const errorResponse = (res: Response, error: any) => {
+const getErrorMessage = (error: unknown): string => {
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  if (typeof error === "string") {
+    return error;
+  }
+
+  if (error === null || error === undefined) {
+    return "Unknown error";
+  }
+
+  try {
+    const serialized = JSON.stringify(error);
+    return serialized ?? String(error);
+  } catch {
+    return String(error);
+  }
+};
+
+export const errorResponse = (res: Response, error: unknown) => {
   try {
     // Convert the error information into a JSON response with a 'success' status of false.
-    // If the 'error' is an instance of Error, include its message; otherwise, include the error as a string.
     return toJson(res, {
       success: false,
-      message: error instanceof Error ? error.message : error.toString(),
+      message: getErrorMessage(error),
     });
-  } catch (error) {
+  } catch {
     // If an error occurs during the conversion process, send a generic error response.
     return toJson(res, {
       success: false,
@@ -160,8 +203,8 @@ export const containAppChars = (value: string): boolean => {
   return regex.test(value);
 };
 
-export const getImg = (v?: any): string => {
-  if (hasData(v)) return v;
+export const getImg = (v?: unknown): string => {
+  if (hasData(v)) return String(v);
   return "https://via.placeholder.com/500";
 };
 
@@ -172,36 +215,8 @@ export const getImg = (v?: any): string => {
  * @param obj2 - The second JSON object.
  * @returns True if the objects are deeply equal, false otherwise.
  */
-export const compareJSONObjects = (obj1: any, obj2: any): boolean => {
-  // Get the keys of both objects
-  const keys1 = Object.keys(obj1);
-  const keys2 = Object.keys(obj2);
-
-  // Check if the number of properties is the same
-  if (keys1.length !== keys2.length) {
-    return false;
-  }
-
-  // Iterate over the keys and compare the values
-  return keys1.every((key) => {
-    // Check if the current key exists in both objects
-    if (!obj2.hasOwnProperty(key)) {
-      return false;
-    }
-
-    // Compare the values of the current key
-    const value1 = obj1[key];
-    const value2 = obj2[key];
-
-    // Recursively compare nested objects
-    if (typeof value1 === "object" && typeof value2 === "object") {
-      return compareJSONObjects(value1, value2);
-    } else {
-      // Compare primitive values
-      return value1 === value2;
-    }
-  });
-};
+export const compareJSONObjects = (obj1: unknown, obj2: unknown): boolean =>
+  isDeepStrictEqual(obj1, obj2);
 
 export const convertNumberToStringOrEmpty = (result: number): string => {
   return result === 0 ? "" : result.toString();

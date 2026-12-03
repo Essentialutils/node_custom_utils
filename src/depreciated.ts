@@ -1,3 +1,5 @@
+import { cGetYearMonthDetailsBetweenDates } from "./date_utils";
+
 /**
  * @deprecated use `adjustDateByDays()` instead
  *
@@ -100,27 +102,7 @@ export const cGetMonthBetweenDates = (
   startDateStr: string,
   endDateStr: string,
   returnAsName = false
-): string[] => {
-  const startDate = new Date(startDateStr);
-  const endDate = new Date(endDateStr);
-
-  if (startDate > endDate) {
-    throw new Error("Start date must be before end date");
-  }
-
-  const monthNames: string[] = [];
-  const currentDate = new Date(startDate);
-
-  while (currentDate <= endDate) {
-    const monthIdentifier = returnAsName
-      ? currentDate.toLocaleString("default", { month: "long" })
-      : (currentDate.getMonth() + 1).toString();
-
-    if (!monthNames.includes(monthIdentifier)) {
-      monthNames.push(monthIdentifier);
-    }
-    currentDate.setMonth(currentDate.getMonth() + 1);
-  }
-
-  return monthNames;
-};
+): string[] =>
+  cGetYearMonthDetailsBetweenDates(startDateStr, endDateStr).map((detail) =>
+    returnAsName ? detail.monthName : detail.monthNumber.toString()
+  );

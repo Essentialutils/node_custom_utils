@@ -1,14 +1,55 @@
-import { UploadedFile } from "express-fileupload";
-import fsx from "fs-extra";
+import type { UploadedFile } from "express-fileupload";
 import path from "path";
-import * as AWS from "aws-sdk";
-import * as fs from "fs";
+import type { S3Client } from "@aws-sdk/client-s3";
 import {
   ALLOWED_EXTENSIONS,
   IFileUploadToLocalServer,
+  ISpacesConfig,
   envValidator,
+  getContentType,
+  getFileMd5,
+  getSpacesConfig,
+  getUploadFolder,
+  getUploadedFileBuffer,
+  sanitizeUploadPath,
 } from "./file_upload_utils";
 import { hasData } from "../common_express_utils";
+
+let cachedClient: { key: string; client: S3Client } | undefined;
+
+/**
+ * Builds (or reuses) an S3 client for the current Spaces configuration. The
+ * AWS SDK is loaded lazily so importing the package does not require it.
+ */
+const getS3Client = async (config: ISpacesConfig): Promise<S3Client> => {
+  const key = [
+    config.endpoint,
+    config.region,
+    config.accessKeyId,
+    config.secretAccessKey,
+  ].join("|");
+
+  if (!cachedClient || cachedClient.key !== key) {
+    const { S3Client: S3ClientConstructor } = await import(
+      "@aws-sdk/client-s3"
+    );
+
+    cachedClient = {
+      key,
+      client: new S3ClientConstructor({
+        endpoint: config.endpoint,
+        region: config.region,
+        forcePathStyle: true,
+        credentials: {
+          accessKeyId: config.accessKeyId,
+          secretAccessKey: config.secretAccessKey,
+        },
+      }),
+    };
+  }
+
+  return cachedClient.client;
+};
 
 /**
  * ## Uploads a file to the specified DigitalOcean Spaces bucket.
@@ -40,16 +81,9 @@ export const FileUploadToSpacesBucket = async ({
   pathToUpload,
   imageKeyWord,
   fileTypes = ALLOWED_EXTENSIONS,
-}: IFileUploadToLocalServer) => {
-  envValidator();
-  // Configure the AWS SDK with your DigitalOcean Spaces credentials
-  const spacesEndpoint = new AWS.Endpoint(process.env.CDN_ENDPOINT ?? "");
-
-  const s3 = new AWS.S3({
-    endpoint: spacesEndpoint,
-    accessKeyId: process.env.CDN_ACCESS_KEY_ID,
-    secretAccessKey: process.env.CDN_SECRET_ACCESS_KEY,
-  });
+}: IFileUploadToLocalServer): Promise<string> => {
+  const config = getSpacesConfig();
+  const s3 = await getS3Client(config);
 
   const { files } = req;
 
@@ -76,78 +110,65 @@ export const FileUploadToSpacesBucket = async ({
     throw new Error("The file format you have submitted is not compatible.");
   }
 
-  // Define paths for the upload directory and the uploaded file.
-  const upDir = `./public${
-    process.env.DEBUG === "false" ? "/live/" : "/test/"
-  }${pathToUpload}`;
-  const upFileDir = `/${uploadedFile.md5}${ext}`;
-  const up = `${upDir}${upFileDir}`;
+  const safePath = sanitizeUploadPath(pathToUpload);
+  const fileId = await getFileMd5(uploadedFile);
+  const body = await getUploadedFileBuffer(uploadedFile);
+  const key = [getUploadFolder(), safePath, `${fileId}${ext}`]
+    .filter((segment) => segment !== "")
+    .join("/");
 
-  // Ensure the upload directory exists and move the uploaded file.
-  await fsx.ensureDir(upDir);
-  await uploadedFile.mv(up);
+  const { PutObjectCommand } = await import("@aws-sdk/client-s3");
 
-  // Read the file
-  const fileContent = fs.readFileSync(up);
-
-  const data = await s3
-    .upload({
-      Bucket: process.env.CDN_BUCKET ?? "",
-      Key: up.replace("./public/", ""), // The name you want to give to the uploaded file
-      Body: fileContent,
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: config.bucket,
+      Key: key,
+      Body: body,
       ACL: "public-read",
-      ContentType: `image/${ext.replace(".", "")}`,
+      ContentType: getContentType(ext),
     })
-    .promise();
-
-  fsx.unlinkSync(up);
+  );
 
   if (process.env.DEBUG === "true") {
-    console.log("from s3 ", data);
+    console.log("from s3 ", { key });
   }
 
-  return data.Key;
+  return key;
 };
 
 /**
  * Deletes a file from a DigitalOcean Spaces bucket.
  *
+ * Configuration, validation, and network errors are propagated to the caller.
+ *
  * @param {string} Key - The unique key of the file to be deleted.
- * @returns {Promise<boolean>} A promise that resolves to true if the deletion is successful, false otherwise.
- * @throws {Error} If an error occurs during the deletion process.
+ * @returns {Promise<boolean>} A promise that resolves to true when the delete request succeeds.
+ * @throws {Error} If the key is missing/invalid or the delete request fails.
  *
  * @example
  * // Attempt to delete the file
  * const isDeleted = await DeleteFileSpacesBucket(fileKey);
  */
-export const DeleteFileSpacesBucket = async (Key?: string) => {
-  try {
-    envValidator();
-    if (!Key) {
-      throw new Error("Undefined Key");
-    }
+export const DeleteFileSpacesBucket = async (Key?: string): Promise<boolean> => {
+  const config = getSpacesConfig();
 
-    if (!hasData(Key)) {
-      throw new Error("Invalid Key");
-    }
-
-    // Configure the AWS SDK with your DigitalOcean Spaces credentials
-    const spacesEndpoint = new AWS.Endpoint(process.env.CDN_ENDPOINT ?? "");
-
-    const s3 = new AWS.S3({
-      endpoint: spacesEndpoint,
-      accessKeyId: process.env.CDN_ACCESS_KEY_ID,
-      secretAccessKey: process.env.CDN_SECRET_ACCESS_KEY,
-    });
-
-    await s3
-      .deleteObject({
-        Bucket: process.env.CDN_BUCKET ?? "",
-        Key,
-      })
-      .promise();
-    return true;
-  } catch (error) {
-    return false;
+  if (!Key) {
+    throw new Error("Undefined Key");
   }
+
+  if (!hasData(Key)) {
+    throw new Error("Invalid Key");
+  }
+
+  const s3 = await getS3Client(config);
+  const { DeleteObjectCommand } = await import("@aws-sdk/client-s3");
+
+  await s3.send(
+    new DeleteObjectCommand({
+      Bucket: config.bucket,
+      Key,
+    })
+  );
+
+  return true;
 };
