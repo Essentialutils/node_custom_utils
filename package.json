@@ -7,7 +7,7 @@
   "homepage": "https://github.com/Essentialutils/node_custom_utils#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Essentialutils/node_custom_utils.git"
+    "url": "git+https://github.com/Essentialutils/node_custom_utils.git"
   },
   "bugs": {
     "url": "https://github.com/Essentialutils/node_custom_utils/issues"
