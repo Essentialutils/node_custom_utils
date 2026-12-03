@@ -568,27 +568,23 @@ npm run build
 
 ### Releasing
 
-Releases are published automatically when a version tag is pushed.
+Releases are published automatically when a version tag is pushed. **The tag is the source of truth:** the workflow stamps the tag version into `package.json` and `package-lock.json` before building and publishing, so `v0.4.1` publishes `0.4.1` even if the committed version is still `0.4.0`.
 
-1. Bump the version in `package.json` and `package-lock.json`.
-2. Commit the version change.
-3. Create and push a matching tag. You can do this in one step with:
+```bash
+git tag v0.4.1
+git push origin v0.4.1
+```
 
-   ```bash
-   npm version patch   # or minor / major
-   npm run release
-   ```
+If you also want the committed version kept in sync, bump it first and use `npm run release`, which tags and pushes the current package version:
 
-   `npm run release` creates and pushes `v<version>`. Equivalently:
-
-   ```bash
-   git tag v0.4.0
-   git push origin v0.4.0
-   ```
+```bash
+npm version patch   # or minor / major
+npm run release
+```
 
 The `Release` workflow will:
 
-- verify that the tag matches `package.json`
+- validate the tag as semver and use it to override the package version
 - install dependencies
 - run type checking, tests, and the build
 - publish to npm with provenance
